@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: millionenfrage
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: NODE_ENV=development npm install --include=dev --no-audit --no-fund && NODE_ENV=production npm run build
+    startCommand: NODE_ENV=production npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22.14.0"
+      - key: HOST
+        value: 0.0.0.0
+      # Optional: Für unendliche KI-Themenpacks im Render-Dashboard hinterlegen
+      # - key: GEMINI_API_KEY
+      #   sync: false

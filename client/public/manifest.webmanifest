@@ -1,0 +1,26 @@
+{
+  "name": "MILLIONENFRAGE · Die Primetime Quizshow",
+  "short_name": "MILLIONENFRAGE",
+  "description": "Allgemeinwissen-Quizshow auf 15 Stufen bis 1.000.000 € – Klassisch, Risiko & Online-Duell gegen Freunde.",
+  "lang": "de",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0B1930",
+  "theme_color": "#0B1930",
+  "categories": ["games", "trivia", "education"],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

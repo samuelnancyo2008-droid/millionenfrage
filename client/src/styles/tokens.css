@@ -1,0 +1,145 @@
+/* ==========================================================================
+   MILLIONENFRAGE — Editorial Minimalist Design System
+   Palette: Deep Navy · Warm Cream · Lively Coral
+   ========================================================================== */
+
+:root {
+  /* Editorial Navy Surfaces */
+  --navy-950: #071122;
+  --navy-900: #0b1930;
+  --navy-850: #10213e;
+  --navy-800: #162b4f;
+  --navy-700: #1e3866;
+
+  /* Warm Cream / Ivory Neutrals */
+  --cream-50: #fffdf8;
+  --cream-100: #faf4e8;
+  --cream-200: #e7dbc6;
+  --cream-300: #c8bca6;
+  --cream-muted: rgba(250, 244, 232, 0.56);
+  --cream-faint: rgba(250, 244, 232, 0.36);
+  --cream-tint: rgba(250, 244, 232, 0.055);
+  --cream-tint-hover: rgba(250, 244, 232, 0.1);
+  --cream-line: rgba(250, 244, 232, 0.13);
+  --cream-line-strong: rgba(250, 244, 232, 0.28);
+
+  /* Lively Coral Signature Accent */
+  --coral-300: #ff9484;
+  --coral-400: #ff6b57;
+  --coral-500: #e5523f;
+  --coral-soft: rgba(255, 107, 87, 0.14);
+  --coral-border: rgba(255, 107, 87, 0.5);
+  --coral-glow: rgba(255, 107, 87, 0.34);
+
+  /* Harmonic Semantic States */
+  --correct-300: #6ee7b7;
+  --correct-400: #2ec486;
+  --correct-500: #1fa36d;
+  --correct-soft: rgba(46, 196, 134, 0.16);
+
+  --wrong-300: #fda4af;
+  --wrong-400: #e5485b;
+  --wrong-500: #c73044;
+  --wrong-soft: rgba(229, 72, 91, 0.18);
+
+  /* Typography */
+  --text-primary: var(--cream-100);
+  --text-secondary: var(--cream-200);
+  --text-muted: var(--cream-muted);
+  --text-on-coral: #0b1930;
+  --text-on-cream: #0b1930;
+
+  --font-display: 'Outfit', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+  /* Elevation & Radii */
+  --shadow-soft: 0 20px 56px rgba(4, 10, 22, 0.45);
+  --shadow-elevated: 0 28px 72px rgba(3, 8, 18, 0.62);
+  --shadow-coral: 0 16px 40px rgba(255, 107, 87, 0.28);
+  --radius-sm: 14px;
+  --radius-md: 20px;
+  --radius-lg: 26px;
+  --radius-xl: 32px;
+  --radius-pill: 9999px;
+
+  /* Atmospheric Depth Lighting per Tier Era (Subtle, calm, editorial) */
+  --era-glow-top: rgba(34, 67, 124, 0.48);
+  --era-glow-accent: rgba(255, 107, 87, 0.08);
+  --era-glow-cream: rgba(250, 244, 232, 0.05);
+  --era-ring: rgba(250, 244, 232, 0.055);
+}
+
+[data-era='opening'] {
+  --era-glow-top: rgba(33, 66, 122, 0.5);
+  --era-glow-accent: rgba(255, 107, 87, 0.07);
+  --era-glow-cream: rgba(250, 244, 232, 0.05);
+  --era-ring: rgba(250, 244, 232, 0.055);
+}
+
+[data-era='rising'] {
+  --era-glow-top: rgba(27, 54, 104, 0.54);
+  --era-glow-accent: rgba(255, 107, 87, 0.13);
+  --era-glow-cream: rgba(250, 244, 232, 0.06);
+  --era-ring: rgba(255, 107, 87, 0.08);
+}
+
+[data-era='highstakes'] {
+  --era-glow-top: rgba(22, 42, 82, 0.58);
+  --era-glow-accent: rgba(255, 107, 87, 0.19);
+  --era-glow-cream: rgba(250, 244, 232, 0.08);
+  --era-ring: rgba(255, 107, 87, 0.12);
+}
+
+[data-era='million'] {
+  --era-glow-top: rgba(54, 38, 48, 0.42);
+  --era-glow-accent: rgba(255, 107, 87, 0.25);
+  --era-glow-cream: rgba(250, 244, 232, 0.13);
+  --era-ring: rgba(250, 244, 232, 0.14);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100dvh;
+  background-color: var(--navy-950);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+input,
+select {
+  font-family: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
