@@ -195,8 +195,7 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
     return (
       <main className="home-container" style={{ maxWidth: 960 }}>
         <motion.div
-          className="editorial-card editorial-card-coral"
-          style={{ padding: 32, display: 'flex', flexDirection: 'column', gap: 26 }}
+          className="editorial-card editorial-card-coral lobby-card"
           variants={prizeZoomVariants}
           initial="initial"
           animate="animate"
@@ -251,7 +250,7 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
           </div>
 
           {room.awards.length > 0 && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 12 }}>
               {room.awards.map((award) => (
                 <div
                   key={award.id}
@@ -280,7 +279,7 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
             </div>
           )}
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 14, paddingTop: 14, borderTop: '1px solid var(--cream-line)' }}>
+          <div className="lobby-footer">
             <button type="button" className="btn-ghost" onClick={onLeave}>
               <Home size={18} />
               Start
@@ -337,50 +336,54 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
     <div className="quiz-layout">
       <div className="quiz-main-stage">
         {/* Clean HUD + Timer */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div className="stage-hud">
-            <div className="hud-prize">
+            <div className="hud-prize stage-hud-prize">
               <span className="hud-prize-step tabular">
-                Raum {room.roomCode} · Stufe {step.tier}/15
+                Raum {room.roomCode} · {step.tier}/15
               </span>
               <span className="hud-prize-amount tabular">{formatPoints(step.mpBasePoints)}</span>
             </div>
 
             {me && (
-              <JokerDock
-                available={me.jokersLeft}
-                showFourth
-                fourthJokerMode={room.settings.fourthJokerMode}
-                disabled={room.phase !== 'question' || me.hasLockedCurrent}
-                onTrigger={(id) => void handleJokerClick(id)}
-              />
+              <div className="stage-hud-jokers">
+                <JokerDock
+                  available={me.jokersLeft}
+                  showFourth
+                  fourthJokerMode={room.settings.fourthJokerMode}
+                  disabled={room.phase !== 'question' || me.hasLockedCurrent}
+                  onTrigger={(id) => void handleJokerClick(id)}
+                />
+              </div>
             )}
 
-            <div
-              className="tabular"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 8,
-                height: 50,
-                padding: '0 18px',
-                borderRadius: '999px',
-                border:
-                  remainingSec <= 5 && room.phase === 'question'
-                    ? '1.5px solid var(--wrong-400)'
-                    : '1.5px solid var(--cream-line-strong)',
-                background:
-                  remainingSec <= 5 && room.phase === 'question'
-                    ? 'var(--wrong-soft)'
-                    : 'rgba(16, 33, 62, 0.85)',
-                fontFamily: 'var(--font-display)',
-                fontWeight: 800,
-                fontSize: '1.2rem',
-                color: 'var(--cream-50)',
-              }}
-            >
-              <Clock size={18} color="#FF6B57" />
-              {room.phase === 'question' ? `${remainingSec}s` : 'Fertig'}
+            <div className="stage-hud-actions">
+              <div
+                className="tabular"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 7,
+                  height: 42,
+                  padding: '0 14px',
+                  borderRadius: '999px',
+                  border:
+                    remainingSec <= 5 && room.phase === 'question'
+                      ? '1.5px solid var(--wrong-400)'
+                      : '1.5px solid var(--cream-line-strong)',
+                  background:
+                    remainingSec <= 5 && room.phase === 'question'
+                      ? 'var(--wrong-soft)'
+                      : 'rgba(16, 33, 62, 0.85)',
+                  fontFamily: 'var(--font-display)',
+                  fontWeight: 800,
+                  fontSize: '1.05rem',
+                  color: 'var(--cream-50)',
+                }}
+              >
+                <Clock size={16} color="#FF6B57" />
+                {room.phase === 'question' ? `${remainingSec}s` : 'Fertig'}
+              </div>
             </div>
           </div>
 
@@ -486,23 +489,31 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
           </>
         )}
 
-        {/* Bottom Dock */}
-        <div className="action-dock">
+        {/* Zero-Scroll Sticky Bottom Dock */}
+        <div className="action-dock-sticky">
           {room.phase === 'question' && !me?.hasLockedCurrent && selectedIndex !== null && (
             <motion.div
               className="lock-confirm-bar"
-              initial={{ opacity: 0, scale: 0.92 }}
+              initial={{ opacity: 0, scale: 0.94 }}
               animate={{ opacity: 1, scale: 1 }}
               transition={SPRING_ZOOM}
             >
-              <span style={{ fontFamily: 'var(--font-display)', fontSize: '1.2rem', fontWeight: 800, color: 'var(--cream-50)' }}>
-                Antwort {ANSWER_LETTERS[selectedIndex]} einloggen?
+              <span
+                style={{
+                  fontFamily: 'var(--font-display)',
+                  fontSize: 'clamp(0.98rem, 2.8vw, 1.2rem)',
+                  fontWeight: 800,
+                  color: 'var(--cream-50)',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                Antwort {ANSWER_LETTERS[selectedIndex]}
               </span>
-              <div style={{ display: 'flex', gap: 12 }}>
+              <div className="lock-confirm-actions">
                 <button type="button" className="btn-ghost" onClick={() => setSelectedIndex(null)}>
                   Ändern
                 </button>
-                <button type="button" className="btn-coral" style={{ minHeight: 54 }} onClick={handleConfirmLock}>
+                <button type="button" className="btn-coral" style={{ minHeight: 50 }} onClick={handleConfirmLock}>
                   Einloggen
                 </button>
               </div>

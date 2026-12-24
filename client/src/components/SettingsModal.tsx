@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { RotateCcw, Settings, Smartphone, Volume2, VolumeX, X, Zap } from 'lucide-react';
 import { CURATED_QUESTIONS, type AvatarId, type FourthJokerMode } from '@millionenfrage/shared';
@@ -20,6 +20,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
 }) => {
   const [nameInput, setNameInput] = useState(profile.name);
+
+  useEffect(() => {
+    if (open) setNameInput(profile.name);
+  }, [open, profile.name]);
 
   const commitName = (val: string) => {
     setNameInput(val);
@@ -106,32 +110,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="stat-kicker" style={{ marginBottom: 10 }}>
                   Symbol
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
+                <div className="avatar-picker-grid">
                   {AVATAR_OPTIONS.map((opt) => {
                     const active = profile.avatar === opt.id;
                     return (
                       <button
                         key={opt.id}
                         type="button"
+                        className={`avatar-picker-btn ${active ? 'is-active' : ''}`}
                         onClick={() => setAvatar(opt.id)}
-                        style={{
-                          padding: '12px 8px',
-                          borderRadius: '16px',
-                          border: active
-                            ? '1.5px solid var(--coral-400)'
-                            : '1px solid var(--cream-line)',
-                          background: active ? 'var(--coral-soft)' : 'rgba(7, 17, 34, 0.56)',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'center',
-                          gap: 6,
-                          fontSize: '0.8rem',
-                          fontWeight: 700,
-                          color: active ? 'var(--cream-50)' : 'var(--cream-muted)',
-                        }}
                       >
                         <PlayerAvatar avatar={opt.id} />
-                        {opt.label}
+                        <span>{opt.label}</span>
                       </button>
                     );
                   })}

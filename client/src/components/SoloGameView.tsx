@@ -280,7 +280,7 @@ export const SoloGameView: React.FC<SoloGameViewProps> = ({
       <div className="quiz-main-stage">
         {/* Clean Minimalist Stage Header */}
         <div className="stage-hud">
-          <div className="hud-prize">
+          <div className="hud-prize stage-hud-prize">
             <span className="hud-prize-step tabular">
               Stufe {ladderStep.tier} · Sicher {formatEuro(guaranteedIfWrong)}
             </span>
@@ -295,21 +295,23 @@ export const SoloGameView: React.FC<SoloGameViewProps> = ({
             </motion.span>
           </div>
 
-          <JokerDock
-            available={game.availableJokers}
-            showFourth={game.variant === 'risk'}
-            fourthJokerMode={game.fourthJokerMode}
-            disabled={game.phase !== 'question'}
-            onTrigger={handleTriggerJoker}
-          />
+          <div className="stage-hud-jokers">
+            <JokerDock
+              available={game.availableJokers}
+              showFourth={game.variant === 'risk'}
+              fourthJokerMode={game.fourthJokerMode}
+              disabled={game.phase !== 'question'}
+              onTrigger={handleTriggerJoker}
+            />
+          </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div className="stage-hud-actions">
             <button
               type="button"
               className="icon-btn mobile-ladder-trigger"
               onClick={() => setMobileLadderOpen(true)}
             >
-              <ListOrdered size={18} />
+              <ListOrdered size={16} />
               Stufen
             </button>
 
@@ -319,7 +321,7 @@ export const SoloGameView: React.FC<SoloGameViewProps> = ({
                 className="icon-btn icon-btn-coral"
                 onClick={() => setConfirmWalkAway(true)}
               >
-                <DoorOpen size={17} />
+                <DoorOpen size={16} />
                 {currentSecured > 0 ? formatEuro(currentSecured) : 'Beenden'}
               </button>
             )}
@@ -405,14 +407,14 @@ export const SoloGameView: React.FC<SoloGameViewProps> = ({
           })}
         </div>
 
-        {/* Decisive Bottom Action Area */}
-        <div className="action-dock">
+        {/* Decisive Zero-Scroll Bottom Action Area */}
+        <div className="action-dock-sticky">
           <AnimatePresence mode="wait">
             {game.phase === 'question' && game.selectedIndex !== null && (
               <motion.div
                 key="lock-bar"
                 className="lock-confirm-bar"
-                initial={{ opacity: 0, scale: 0.92, y: 10 }}
+                initial={{ opacity: 0, scale: 0.94, y: 8 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.95 }}
                 transition={SPRING_ZOOM}
@@ -420,14 +422,15 @@ export const SoloGameView: React.FC<SoloGameViewProps> = ({
                 <span
                   style={{
                     fontFamily: 'var(--font-display)',
-                    fontSize: '1.22rem',
+                    fontSize: 'clamp(0.98rem, 2.8vw, 1.2rem)',
                     fontWeight: 800,
                     color: 'var(--cream-50)',
+                    whiteSpace: 'nowrap',
                   }}
                 >
-                  Antwort {ANSWER_LETTERS[game.selectedIndex]} einloggen?
+                  Antwort {ANSWER_LETTERS[game.selectedIndex]}
                 </span>
-                <div style={{ display: 'flex', gap: 12 }}>
+                <div className="lock-confirm-actions">
                   <button
                     type="button"
                     className="btn-ghost"
@@ -438,7 +441,7 @@ export const SoloGameView: React.FC<SoloGameViewProps> = ({
                   <button
                     type="button"
                     className="btn-coral"
-                    style={{ minHeight: 54 }}
+                    style={{ minHeight: 50 }}
                     onClick={handleConfirmLock}
                   >
                     Einloggen

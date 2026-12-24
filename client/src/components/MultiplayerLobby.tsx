@@ -66,24 +66,13 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
   return (
     <main className="home-container" style={{ maxWidth: 920 }}>
       <motion.div
-        className="editorial-card editorial-card-coral"
-        style={{ padding: 30, display: 'flex', flexDirection: 'column', gap: 26 }}
+        className="editorial-card editorial-card-coral lobby-card"
         initial={{ opacity: 0, scale: 0.93 }}
         animate={{ opacity: 1, scale: 1 }}
         transition={SPRING_ZOOM}
       >
         {/* Header + Huge Room Code */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 18,
-            paddingBottom: 22,
-            borderBottom: '1px solid var(--cream-line)',
-          }}
-        >
+        <div className="lobby-header">
           <div>
             <div className="stat-kicker" style={{ color: 'var(--coral-300)' }}>
               Lobby · {connectedCount} / 6 Spieler
@@ -92,7 +81,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
               style={{
                 margin: '4px 0 0',
                 fontFamily: 'var(--font-display)',
-                fontSize: 'clamp(1.6rem, 3.2vw, 2.2rem)',
+                fontSize: 'clamp(1.45rem, 3.2vw, 2.2rem)',
                 fontWeight: 800,
                 letterSpacing: '-0.02em',
                 color: 'var(--cream-50)',
@@ -102,33 +91,14 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
             </h2>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <div className="lobby-code-group">
             <button
               type="button"
+              className="lobby-code-btn"
               onClick={() => void copyValue(room.roomCode, 'code')}
-              style={{
-                padding: '10px 18px',
-                borderRadius: '18px',
-                background: 'rgba(7, 17, 34, 0.85)',
-                border: '1.5px solid var(--coral-border)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 12,
-              }}
               title="Code kopieren"
             >
-              <span
-                className="tabular"
-                style={{
-                  fontFamily: 'var(--font-display)',
-                  fontSize: '1.65rem',
-                  fontWeight: 800,
-                  letterSpacing: '0.2em',
-                  color: 'var(--cream-50)',
-                }}
-              >
-                {room.roomCode}
-              </span>
+              <span className="lobby-code-text tabular">{room.roomCode}</span>
               {copied === 'code' ? (
                 <Check size={18} color="#2EC486" />
               ) : (
@@ -139,44 +109,30 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
             <button
               type="button"
               className="btn-cream"
-              style={{ minHeight: 54, padding: '0 22px', fontSize: '0.98rem' }}
+              style={{ minHeight: 48, padding: '0 18px', fontSize: '0.94rem' }}
               onClick={() => void copyValue(inviteUrl, 'link')}
             >
-              {copied === 'link' ? <Check size={18} /> : <Link2 size={18} />}
-              {copied === 'link' ? 'Kopiert' : 'Link teilen'}
+              {copied === 'link' ? <Check size={17} /> : <Link2 size={17} />}
+              {copied === 'link' ? 'Kopiert' : 'Teilen'}
             </button>
           </div>
         </div>
 
         {/* Players + Rules Grid */}
-        <div className="home-actions-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="lobby-grid">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
             <div className="stat-kicker">Spieler</div>
             {room.players.map((p) => (
               <div
                 key={p.playerId}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '14px 16px',
-                  borderRadius: '18px',
-                  background:
-                    p.playerId === myPlayerId
-                      ? 'var(--coral-soft)'
-                      : 'rgba(7, 17, 34, 0.56)',
-                  border:
-                    p.playerId === myPlayerId
-                      ? '1.5px solid var(--coral-border)'
-                      : '1px solid var(--cream-line)',
-                }}
+                className={`lobby-player-row ${p.playerId === myPlayerId ? 'is-me' : ''}`}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
                   <PlayerAvatar avatar={p.avatar} />
-                  <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '1.08rem', color: 'var(--cream-50)' }}>
+                  <span className="lobby-player-name">
                     {p.name}
                     {p.playerId === myPlayerId && (
-                      <span style={{ fontSize: '0.82rem', color: 'var(--coral-300)', marginLeft: 8 }}>Du</span>
+                      <span style={{ fontSize: '0.82rem', color: 'var(--coral-300)', marginLeft: 6 }}>Du</span>
                     )}
                   </span>
                 </div>
@@ -190,11 +146,12 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                       borderRadius: '999px',
                       background: 'var(--cream-100)',
                       color: 'var(--navy-950)',
-                      fontSize: '0.76rem',
+                      fontSize: '0.74rem',
                       fontWeight: 800,
+                      flexShrink: 0,
                     }}
                   >
-                    <Crown size={13} />
+                    <Crown size={12} />
                     Host
                   </span>
                 )}
@@ -202,7 +159,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
             ))}
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
             <div className="stat-kicker">Regeln</div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -300,17 +257,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
 
         {error && <div style={{ color: 'var(--wrong-300)', fontSize: '0.92rem' }}>{error}</div>}
 
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 14,
-            paddingTop: 18,
-            borderTop: '1px solid var(--cream-line)',
-          }}
-        >
+        <div className="lobby-footer">
           <button type="button" className="btn-ghost" onClick={onLeave}>
             <LogOut size={18} />
             Verlassen

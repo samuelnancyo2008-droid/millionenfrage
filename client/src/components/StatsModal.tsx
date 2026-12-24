@@ -55,9 +55,9 @@ export const StatsModal: React.FC<StatsModalProps> = ({ open, profile, onClose }
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))',
-                gap: 12,
-                marginBottom: 26,
+                gridTemplateColumns: 'repeat(auto-fit, minmax(min(130px, 100%), 1fr))',
+                gap: 10,
+                marginBottom: 24,
               }}
             >
               {[
@@ -89,7 +89,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({ open, profile, onClose }
               <div className="stat-kicker" style={{ marginBottom: 12 }}>
                 Kategorien
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 10 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(240px, 100%), 1fr))', gap: 10 }}>
                 {ALL_CATEGORIES.map((cat) => {
                   const meta = CATEGORY_META[cat];
                   const st = s.categoryStats[cat] ?? { answered: 0, correct: 0 };
@@ -132,7 +132,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({ open, profile, onClose }
                 <Trophy size={15} color="#FF6B57" />
                 Medaillen
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 10 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(240px, 100%), 1fr))', gap: 10 }}>
                 {ACHIEVEMENT_CATALOG.map((ach) => {
                   const unlocked = Boolean(s.unlockedAchievements[ach.id]);
                   return (

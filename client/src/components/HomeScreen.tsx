@@ -154,7 +154,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       <input
                         type="text"
                         className="studio-input"
-                        style={{ minHeight: 50 }}
+                        style={{ minHeight: 50, minWidth: 0, flex: 1 }}
                         placeholder={aiEnabled ? 'Wunschthema…' : 'GEMINI_API_KEY fehlt'}
                         maxLength={80}
                         value={aiTopic}
@@ -210,8 +210,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 className="studio-input tabular"
                 style={{
                   textTransform: 'uppercase',
-                  letterSpacing: '0.2em',
+                  letterSpacing: '0.16em',
                   fontWeight: 800,
+                  minWidth: 0,
+                  flex: 1,
                 }}
                 placeholder="RAUM-CODE"
                 aria-label="Raum-Code"

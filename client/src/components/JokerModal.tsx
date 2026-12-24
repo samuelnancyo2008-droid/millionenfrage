@@ -191,11 +191,11 @@ export const JokerModal: React.FC<JokerModalProps> = ({ overlay, onPickExpert, o
                         >
                           {expert.initials}
                         </span>
-                        <div>
-                          <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: '1.08rem', color: 'var(--cream-50)' }}>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: '1.04rem', color: 'var(--cream-50)' }}>
                             {expert.name}
                           </div>
-                          <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--coral-300)', marginTop: 2 }}>
+                          <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--coral-300)', marginTop: 2 }}>
                             {expert.specialtyLabel}
                           </div>
                         </div>
