@@ -49,18 +49,52 @@ export interface FormattedGeminiError {
   message: string;
 }
 
+function extractErrorDetails(err: unknown): { text: string; statusHint: number } {
+  const parts: string[] = [];
+  let statusHint = NaN;
+
+  if (err instanceof Error) {
+    parts.push(err.message);
+    if (err.cause) {
+      parts.push(err.cause instanceof Error ? err.cause.message : String(err.cause));
+    }
+  } else if (err !== null && err !== undefined) {
+    parts.push(String(err));
+  }
+
+  if (typeof err === 'object' && err !== null) {
+    const obj = err as {
+      status?: unknown;
+      statusCode?: unknown;
+      body?: unknown;
+    };
+    const candidateStatus = Number(obj.status ?? obj.statusCode);
+    if (Number.isFinite(candidateStatus)) {
+      statusHint = candidateStatus;
+    }
+    if (typeof obj.body === 'string' && obj.body.trim()) {
+      parts.push(obj.body);
+    } else if (obj.body && typeof obj.body === 'object') {
+      try {
+        parts.push(JSON.stringify(obj.body));
+      } catch {
+        // ignore non-serializable error bodies
+      }
+    }
+  }
+
+  return { text: parts.join('\n'), statusHint };
+}
+
 export function formatGeminiError(err: unknown): FormattedGeminiError {
-  const rawMessage = err instanceof Error ? err.message : String(err ?? '');
-  const lower = rawMessage.toLowerCase();
-  const statusHint =
-    typeof err === 'object' && err !== null && 'status' in err
-      ? Number((err as { status?: unknown }).status)
-      : NaN;
+  const { text, statusHint } = extractErrorDetails(err);
+  const lower = text.toLowerCase();
 
   if (
     statusHint === 401 ||
     statusHint === 403 ||
     lower.includes('api_key_invalid') ||
+    lower.includes('api_key_expired') ||
     lower.includes('api key not valid') ||
     lower.includes('invalid api key') ||
     lower.includes('permission_denied') ||

@@ -30,6 +30,29 @@ describe('Gemini API-Key Handling & Endpunkte', () => {
     expect(authErr.message).toContain('ungültig');
     expect(authErr.message).not.toContain(fakeSecret);
 
+    // Matches exact @google/genai v3.12 BadRequestError shape where Google returns 400 + API_KEY_INVALID in err.body
+    const sdkBadRequestErr = Object.assign(
+      new Error('400 API error occurred: {"httpMeta":{"response":{},"request":{}}}'),
+      {
+        status: 400,
+        statusCode: 400,
+        body: JSON.stringify([
+          {
+            error: {
+              code: 400,
+              message: 'API key not valid. Please pass a valid API key.',
+              status: 'INVALID_ARGUMENT',
+              details: [{ reason: 'API_KEY_INVALID' }],
+            },
+          },
+        ]),
+      },
+    );
+    const sdkAuthErr = formatGeminiError(sdkBadRequestErr);
+    expect(sdkAuthErr.status).toBe(401);
+    expect(sdkAuthErr.message).toContain('ungültig');
+    expect(sdkAuthErr.message).not.toContain(fakeSecret);
+
     const quotaErr = formatGeminiError(new Error('429 RESOURCE_EXHAUSTED quota exceeded'));
     expect(quotaErr.status).toBe(429);
     expect(quotaErr.message).toContain('Limit');
