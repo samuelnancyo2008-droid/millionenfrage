@@ -10,7 +10,13 @@ import {
   type ClientToServerEvents,
   type ServerToClientEvents,
 } from '@millionenfrage/shared';
-import { generateAiQuestionRun, isAiEnabled } from './aiQuestions.js';
+import {
+  formatGeminiError,
+  generateAiQuestionRun,
+  isAiEnabled,
+  resolveApiKey,
+  validateGeminiApiKey,
+} from './aiQuestions.js';
 import { RoomManager } from './roomManager.js';
 
 export interface MillionenfrageServerHandle {
@@ -23,7 +29,13 @@ export interface MillionenfrageServerHandle {
 
 export function createMillionenfrageServer(): MillionenfrageServerHandle {
   const app = express();
-  app.use(cors());
+  app.use(
+    cors({
+      origin: '*',
+      methods: ['GET', 'POST', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'X-Gemini-Api-Key'],
+    }),
+  );
   app.use(express.json({ limit: '128kb' }));
 
   const httpServer = http.createServer(app);
@@ -52,30 +64,60 @@ export function createMillionenfrageServer(): MillionenfrageServerHandle {
     });
   });
 
+  app.post('/api/ai/validate', async (req, res) => {
+    const headerKey = req.header('x-gemini-api-key');
+    const resolved = resolveApiKey(headerKey, Boolean(headerKey?.trim()));
+    if (!resolved) {
+      res.status(400).json({
+        ok: false,
+        error: 'Bitte gib einen gültigen Gemini API-Key (beginnt meist mit „AIza…“) ein.',
+      });
+      return;
+    }
+
+    try {
+      const result = await validateGeminiApiKey(headerKey);
+      res.json({
+        ok: true,
+        source: result.source,
+      });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({
+        ok: false,
+        error: formatted.message,
+      });
+    }
+  });
+
   app.post('/api/ai/questions', async (req, res) => {
-    if (!isAiEnabled()) {
+    const headerKey = req.header('x-gemini-api-key');
+    const resolved = resolveApiKey(headerKey, false);
+    if (!resolved) {
       res.status(503).json({
         ok: false,
         error:
-          'Der optionale KI-Fragen-Generator benötigt eine gesetzte GEMINI_API_KEY Umgebungsvariable auf dem Server.',
+          'Kein Gemini API-Key hinterlegt. Setze GEMINI_API_KEY auf Render oder gib deinen Key direkt in der App ein.',
       });
       return;
     }
 
     try {
       const topic = typeof req.body?.topic === 'string' ? req.body.topic : '';
-      const run = await generateAiQuestionRun(topic);
+      const run = await generateAiQuestionRun(topic, headerKey);
       res.json({
         ok: true,
         title: run.title,
         questions: run.questions,
         swapPool: run.swapPool,
         generatedCount: run.generatedCount,
+        source: run.source,
       });
     } catch (err) {
-      res.status(500).json({
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({
         ok: false,
-        error: err instanceof Error ? err.message : 'KI-Fragen konnten nicht erzeugt werden.',
+        error: formatted.message,
       });
     }
   });

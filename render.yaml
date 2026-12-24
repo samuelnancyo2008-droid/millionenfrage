@@ -12,6 +12,5 @@ services:
         value: "22.14.0"
       - key: HOST
         value: 0.0.0.0
-      # Optional: Für unendliche KI-Themenpacks im Render-Dashboard hinterlegen
-      # - key: GEMINI_API_KEY
-      #   sync: false
+      - key: GEMINI_API_KEY
+        sync: false

@@ -2,6 +2,9 @@ import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRight,
+  CheckCircle2,
+  ExternalLink,
+  KeyRound,
   Loader2,
   Play,
   Sparkles,
@@ -20,6 +23,7 @@ import { BroadcastEmblem } from './Emblem';
 interface HomeScreenProps {
   profile: PlayerProfileData;
   aiEnabled: boolean;
+  hasLocalGeminiKey: boolean;
   aiLoading: boolean;
   aiError: string | null;
   mpError: string | null;
@@ -27,6 +31,8 @@ interface HomeScreenProps {
   initialRoomCode: string;
   onStartSolo: (variant: SoloVariant) => void;
   onStartAiSolo: (variant: SoloVariant, topic: string) => void;
+  onValidateAndSaveKey: (key: string) => Promise<{ ok: boolean; error?: string }>;
+  onOpenSettings: () => void;
   onCreateRoom: () => void;
   onJoinRoom: (code: string) => void;
   onOpenStats: () => void;
@@ -35,6 +41,7 @@ interface HomeScreenProps {
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   profile,
   aiEnabled,
+  hasLocalGeminiKey,
   aiLoading,
   aiError,
   mpError,
@@ -42,6 +49,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   initialRoomCode,
   onStartSolo,
   onStartAiSolo,
+  onValidateAndSaveKey,
+  onOpenSettings,
   onCreateRoom,
   onJoinRoom,
   onOpenStats,
@@ -50,6 +59,24 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [roomCode, setRoomCode] = useState(initialRoomCode);
   const [showAiPanel, setShowAiPanel] = useState(false);
   const [aiTopic, setAiTopic] = useState('');
+  const [keyDraft, setKeyDraft] = useState('');
+  const [keyChecking, setKeyChecking] = useState(false);
+  const [keyFeedback, setKeyFeedback] = useState<string | null>(null);
+
+  const aiReady = aiEnabled || hasLocalGeminiKey;
+
+  const handleQuickKeySave = async () => {
+    setKeyChecking(true);
+    setKeyFeedback(null);
+    const res = await onValidateAndSaveKey(keyDraft);
+    setKeyChecking(false);
+    if (res.ok) {
+      setKeyDraft('');
+      setKeyFeedback(null);
+    } else {
+      setKeyFeedback(res.error ?? 'Key ungültig.');
+    }
+  };
 
   const bestOverall = Math.max(profile.stats.bestClassic, profile.stats.bestRisk);
   const accuracy =
@@ -142,39 +169,131 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   exit={{ opacity: 0, scale: 0.95, height: 0 }}
                   style={{ overflow: 'hidden' }}
                 >
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 10,
-                      paddingTop: 6,
-                    }}
-                  >
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <input
-                        type="text"
-                        className="studio-input"
-                        style={{ minHeight: 50, minWidth: 0, flex: 1 }}
-                        placeholder={aiEnabled ? 'Wunschthema…' : 'GEMINI_API_KEY fehlt'}
-                        maxLength={80}
-                        value={aiTopic}
-                        disabled={!aiEnabled || aiLoading}
-                        onChange={(e) => setAiTopic(e.target.value)}
-                      />
-                      <button
-                        type="button"
-                        className="btn-cream"
-                        style={{ minHeight: 50, padding: '0 20px', fontSize: '0.96rem' }}
-                        disabled={!aiEnabled || aiLoading}
-                        onClick={() => onStartAiSolo(variant, aiTopic)}
-                      >
-                        {aiLoading ? <Loader2 size={18} className="spin" /> : 'Start'}
-                      </button>
+                  {aiReady ? (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 10,
+                        paddingTop: 8,
+                      }}
+                    >
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <input
+                          type="text"
+                          className="studio-input"
+                          style={{ minHeight: 50, minWidth: 0, flex: 1 }}
+                          placeholder="Thema (z. B. Raumfahrt)…"
+                          maxLength={80}
+                          value={aiTopic}
+                          disabled={aiLoading}
+                          onChange={(e) => setAiTopic(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !aiLoading) {
+                              onStartAiSolo(variant, aiTopic);
+                            }
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="btn-cream"
+                          style={{ minHeight: 50, padding: '0 20px', fontSize: '0.96rem' }}
+                          disabled={aiLoading}
+                          onClick={() => onStartAiSolo(variant, aiTopic)}
+                        >
+                          {aiLoading ? <Loader2 size={18} className="spin" /> : 'Start'}
+                        </button>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.78rem', color: 'var(--cream-muted)' }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#6ee7b7', fontWeight: 700 }}>
+                          <CheckCircle2 size={14} />
+                          {aiEnabled ? 'Server-Key aktiv' : 'Eigener Key aktiv'}
+                        </span>
+                        {!aiEnabled && (
+                          <button
+                            type="button"
+                            onClick={onOpenSettings}
+                            style={{ background: 'none', border: 'none', color: 'var(--coral-300)', fontWeight: 700, fontSize: '0.78rem', padding: 0 }}
+                          >
+                            Key verwalten
+                          </button>
+                        )}
+                      </div>
+                      {aiError && (
+                        <div style={{ fontSize: '0.84rem', color: 'var(--wrong-300)' }}>{aiError}</div>
+                      )}
                     </div>
-                    {aiError && (
-                      <div style={{ fontSize: '0.84rem', color: 'var(--wrong-300)' }}>{aiError}</div>
-                    )}
-                  </div>
+                  ) : (
+                    <div
+                      style={{
+                        marginTop: 8,
+                        padding: '14px',
+                        borderRadius: '16px',
+                        background: 'rgba(7, 17, 34, 0.72)',
+                        border: '1px solid var(--cream-line)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 10,
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.82rem', fontWeight: 700, color: 'var(--cream-50)' }}>
+                          <KeyRound size={14} color="#FF6B57" />
+                          Gemini API-Key
+                        </span>
+                        <a
+                          href="https://aistudio.google.com/apikey"
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            fontSize: '0.78rem',
+                            fontWeight: 700,
+                            color: 'var(--coral-300)',
+                            textDecoration: 'none',
+                          }}
+                        >
+                          Key holen
+                          <ExternalLink size={12} />
+                        </a>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <input
+                          type="password"
+                          className="studio-input"
+                          style={{ minHeight: 46, minWidth: 0, flex: 1, fontSize: '0.94rem' }}
+                          placeholder="AIza…"
+                          aria-label="Gemini API-Key"
+                          value={keyDraft}
+                          disabled={keyChecking}
+                          onChange={(e) => setKeyDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && keyDraft.trim().length >= 10 && !keyChecking) {
+                              void handleQuickKeySave();
+                            }
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="btn-cream"
+                          style={{ minHeight: 46, padding: '0 16px', fontSize: '0.9rem' }}
+                          disabled={keyDraft.trim().length < 10 || keyChecking}
+                          onClick={() => void handleQuickKeySave()}
+                        >
+                          {keyChecking ? <Loader2 size={16} className="spin" /> : 'Prüfen'}
+                        </button>
+                      </div>
+
+                      {keyFeedback && (
+                        <div style={{ fontSize: '0.8rem', color: 'var(--wrong-300)', lineHeight: 1.4 }}>
+                          {keyFeedback}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </motion.div>
               )}
             </AnimatePresence>

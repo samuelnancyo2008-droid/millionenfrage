@@ -33,6 +33,11 @@ import {
   type TypedClientSocket,
 } from './multiplayer/socketClient';
 import {
+  clearLocalGeminiKey,
+  loadLocalGeminiKey,
+  saveLocalGeminiKey,
+} from './storage/aiKeyStore';
+import {
   loadProfile,
   recordMultiplayerFinish,
   recordSoloRun,
@@ -56,6 +61,7 @@ export const App: React.FC = () => {
   const [lastSoloVariant, setLastSoloVariant] = useState<SoloVariant>('classic');
 
   const [aiEnabled, setAiEnabled] = useState(false);
+  const [localGeminiKey, setLocalGeminiKey] = useState<string>(() => loadLocalGeminiKey());
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
 
@@ -131,14 +137,53 @@ export const App: React.FC = () => {
     [profile.seenQuestionIds, profile.settings.defaultFourthJoker],
   );
 
+  const handleValidateAndSaveGeminiKey = useCallback(
+    async (rawKey: string): Promise<{ ok: boolean; error?: string }> => {
+      const trimmed = rawKey.trim();
+      if (!trimmed) {
+        return { ok: false, error: 'Bitte gib deinen Gemini API-Key ein.' };
+      }
+      try {
+        const res = await fetch('/api/ai/validate', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Gemini-Api-Key': trimmed,
+          },
+        });
+        const data = (await res.json()) as { ok: boolean; error?: string };
+        if (!res.ok || !data.ok) {
+          return { ok: false, error: data.error || 'Key konnte nicht bestätigt werden.' };
+        }
+        saveLocalGeminiKey(trimmed);
+        setLocalGeminiKey(trimmed);
+        setAiError(null);
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Server zur Key-Prüfung nicht erreichbar.' };
+      }
+    },
+    [],
+  );
+
+  const handleClearGeminiKey = useCallback(() => {
+    clearLocalGeminiKey();
+    setLocalGeminiKey('');
+    setAiError(null);
+  }, []);
+
   const startAiSolo = useCallback(
     async (variant: SoloVariant, topic: string) => {
       setAiLoading(true);
       setAiError(null);
       try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (!aiEnabled && localGeminiKey) {
+          headers['X-Gemini-Api-Key'] = localGeminiKey;
+        }
         const res = await fetch('/api/ai/questions', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({ topic }),
         });
         const data = (await res.json()) as {
@@ -169,7 +214,7 @@ export const App: React.FC = () => {
         setAiLoading(false);
       }
     },
-    [profile.settings.defaultFourthJoker],
+    [aiEnabled, localGeminiKey, profile.settings.defaultFourthJoker],
   );
 
   const handleSoloComplete = useCallback(
@@ -445,6 +490,7 @@ export const App: React.FC = () => {
             <HomeScreen
               profile={profile}
               aiEnabled={aiEnabled}
+              hasLocalGeminiKey={Boolean(localGeminiKey)}
               aiLoading={aiLoading}
               aiError={aiError}
               mpError={mpError}
@@ -452,6 +498,8 @@ export const App: React.FC = () => {
               initialRoomCode={initialRoomCode}
               onStartSolo={startSolo}
               onStartAiSolo={(v, topic) => void startAiSolo(v, topic)}
+              onValidateAndSaveKey={handleValidateAndSaveGeminiKey}
+              onOpenSettings={() => setSettingsOpen(true)}
               onCreateRoom={handleCreateRoom}
               onJoinRoom={handleJoinRoom}
               onOpenStats={() => setStatsOpen(true)}
@@ -530,6 +578,10 @@ export const App: React.FC = () => {
       <SettingsModal
         open={settingsOpen}
         profile={profile}
+        serverAiEnabled={aiEnabled}
+        localGeminiKey={localGeminiKey}
+        onValidateAndSaveKey={handleValidateAndSaveGeminiKey}
+        onClearGeminiKey={handleClearGeminiKey}
         onUpdateProfile={handleUpdateProfile}
         onClose={() => setSettingsOpen(false)}
       />

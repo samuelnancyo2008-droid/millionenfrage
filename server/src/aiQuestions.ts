@@ -10,8 +10,110 @@ import {
 
 const AI_MODEL = 'gemini-helium';
 
+export type AiKeySource = 'server' | 'client';
+
 export function isAiEnabled(): boolean {
   return Boolean(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY);
+}
+
+export function resolveApiKey(
+  overrideApiKey?: string,
+  preferOverride = false,
+): { apiKey: string; source: AiKeySource } | null {
+  const serverKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+  const clientKey = sanitizeOverrideKey(overrideApiKey);
+
+  if (preferOverride && clientKey) {
+    return { apiKey: clientKey, source: 'client' };
+  }
+  if (serverKey) {
+    return { apiKey: serverKey, source: 'server' };
+  }
+  if (clientKey) {
+    return { apiKey: clientKey, source: 'client' };
+  }
+  return null;
+}
+
+function sanitizeOverrideKey(raw?: string): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (trimmed.length < 10 || trimmed.length > 240) return null;
+  // Reject control characters or whitespace inside API keys
+  if (/\s/.test(trimmed)) return null;
+  return trimmed;
+}
+
+export interface FormattedGeminiError {
+  status: number;
+  message: string;
+}
+
+export function formatGeminiError(err: unknown): FormattedGeminiError {
+  const rawMessage = err instanceof Error ? err.message : String(err ?? '');
+  const lower = rawMessage.toLowerCase();
+  const statusHint =
+    typeof err === 'object' && err !== null && 'status' in err
+      ? Number((err as { status?: unknown }).status)
+      : NaN;
+
+  if (
+    statusHint === 401 ||
+    statusHint === 403 ||
+    lower.includes('api_key_invalid') ||
+    lower.includes('api key not valid') ||
+    lower.includes('invalid api key') ||
+    lower.includes('permission_denied') ||
+    lower.includes('unauthenticated') ||
+    lower.includes('401') ||
+    lower.includes('403')
+  ) {
+    return {
+      status: 401,
+      message:
+        'Der Gemini API-Key ist ungültig oder hat keine Berechtigung. Bitte prüfe deinen Schlüssel in Google AI Studio.',
+    };
+  }
+
+  if (
+    statusHint === 429 ||
+    lower.includes('resource_exhausted') ||
+    lower.includes('rate limit') ||
+    lower.includes('quota') ||
+    lower.includes('429')
+  ) {
+    return {
+      status: 429,
+      message:
+        'Das kostenlose Anfrage-Limit der Gemini API ist vorübergehend erreicht. Bitte warte kurz und versuche es erneut.',
+    };
+  }
+
+  if (
+    lower.includes('fetch failed') ||
+    lower.includes('econnrefused') ||
+    lower.includes('enotfound') ||
+    lower.includes('timeout') ||
+    lower.includes('network')
+  ) {
+    return {
+      status: 502,
+      message: 'Verbindung zur Gemini API fehlgeschlagen. Bitte prüfe die Internetverbindung.',
+    };
+  }
+
+  if (statusHint === 404 || lower.includes('not_found') || lower.includes('model')) {
+    return {
+      status: 502,
+      message:
+        'Das Gemini-Modell ist aktuell nicht erreichbar. Bitte prüfe deinen Key oder versuche es gleich noch einmal.',
+    };
+  }
+
+  return {
+    status: 500,
+    message: 'KI-Anfrage fehlgeschlagen. Bitte prüfe deinen API-Key und versuche es erneut.',
+  };
 }
 
 interface RawAiQuestion {
@@ -68,13 +170,35 @@ export interface AiQuestionRunResult {
   questions: QuizQuestion[];
   swapPool: Partial<Record<TierLevel, QuizQuestion[]>>;
   generatedCount: number;
+  source: AiKeySource;
 }
 
-export async function generateAiQuestionRun(topicPrompt = ''): Promise<AiQuestionRunResult> {
-  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-  if (!apiKey) {
+export async function validateGeminiApiKey(
+  overrideApiKey?: string,
+): Promise<{ source: AiKeySource }> {
+  const resolved = resolveApiKey(overrideApiKey, Boolean(overrideApiKey?.trim()));
+  if (!resolved) {
+    throw new Error('Kein Gemini API-Key angegeben.');
+  }
+
+  const ai = new GoogleGenAI({ apiKey: resolved.apiKey });
+  await ai.interactions.create({
+    model: AI_MODEL,
+    input: 'Antworte nur mit OK.',
+    store: false,
+  });
+
+  return { source: resolved.source };
+}
+
+export async function generateAiQuestionRun(
+  topicPrompt = '',
+  overrideApiKey?: string,
+): Promise<AiQuestionRunResult> {
+  const resolved = resolveApiKey(overrideApiKey, false);
+  if (!resolved) {
     throw new Error(
-      'KI-Fragen-Generator ist auf diesem Server nicht aktiviert (GEMINI_API_KEY fehlt).',
+      'Kein Gemini API-Key vorhanden. Hinterlege GEMINI_API_KEY auf Render oder gib deinen eigenen Key direkt in der App ein.',
     );
   }
 
@@ -96,7 +220,7 @@ export async function generateAiQuestionRun(topicPrompt = ''): Promise<AiQuestio
     '- Ergänze zu jeder Frage einen kurzen, faszinierenden „Wusstest du schon?“-Fakt (1–2 Sätze) in `fact`.',
   ].join('\n');
 
-  const ai = new GoogleGenAI({ apiKey });
+  const ai = new GoogleGenAI({ apiKey: resolved.apiKey });
   const interaction = await ai.interactions.create({
     model: AI_MODEL,
     input: prompt,
@@ -168,7 +292,6 @@ export async function generateAiQuestionRun(topicPrompt = ''): Promise<AiQuestio
     throw new Error('Die KI hat zu wenige gültige Fragen geliefert. Bitte erneut versuchen.');
   }
 
-  // Ensure every single tier 1..15 is populated (graceful fallback if a tier was skipped)
   const finalQuestions: QuizQuestion[] = [];
   for (let t = 1; t <= 15; t += 1) {
     const tier = t as TierLevel;
@@ -187,5 +310,6 @@ export async function generateAiQuestionRun(topicPrompt = ''): Promise<AiQuestio
     questions: finalQuestions,
     swapPool: fallbackRun.swapPool,
     generatedCount,
+    source: resolved.source,
   };
 }

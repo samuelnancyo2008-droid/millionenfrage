@@ -1,6 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { RotateCcw, Settings, Smartphone, Volume2, VolumeX, X, Zap } from 'lucide-react';
+import {
+  CheckCircle2,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+  RotateCcw,
+  Settings,
+  Smartphone,
+  Trash2,
+  Volume2,
+  VolumeX,
+  X,
+  Zap,
+} from 'lucide-react';
 import { CURATED_QUESTIONS, type AvatarId, type FourthJokerMode } from '@millionenfrage/shared';
 import { modalZoomVariants } from '../motion/motion';
 import type { PlayerProfileData } from '../storage/profileStore';
@@ -9,6 +24,10 @@ import { AVATAR_OPTIONS, PlayerAvatar } from './Emblem';
 interface SettingsModalProps {
   open: boolean;
   profile: PlayerProfileData;
+  serverAiEnabled: boolean;
+  localGeminiKey: string;
+  onValidateAndSaveKey: (key: string) => Promise<{ ok: boolean; error?: string }>;
+  onClearGeminiKey: () => void;
   onUpdateProfile: (next: PlayerProfileData) => void;
   onClose: () => void;
 }
@@ -16,14 +35,38 @@ interface SettingsModalProps {
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
   profile,
+  serverAiEnabled,
+  localGeminiKey,
+  onValidateAndSaveKey,
+  onClearGeminiKey,
   onUpdateProfile,
   onClose,
 }) => {
   const [nameInput, setNameInput] = useState(profile.name);
+  const [keyInput, setKeyInput] = useState(localGeminiKey);
+  const [showKey, setShowKey] = useState(false);
+  const [keyBusy, setKeyBusy] = useState(false);
+  const [keyStatus, setKeyStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
-    if (open) setNameInput(profile.name);
-  }, [open, profile.name]);
+    if (open) {
+      setNameInput(profile.name);
+      setKeyInput(localGeminiKey);
+      setKeyStatus(null);
+    }
+  }, [open, profile.name, localGeminiKey]);
+
+  const handleSaveKey = async () => {
+    setKeyBusy(true);
+    setKeyStatus(null);
+    const res = await onValidateAndSaveKey(keyInput);
+    setKeyBusy(false);
+    if (res.ok) {
+      setKeyStatus({ ok: true, text: 'Key geprüft und lokal gespeichert.' });
+    } else {
+      setKeyStatus({ ok: false, text: res.error ?? 'Key ungültig.' });
+    }
+  };
 
   const commitName = (val: string) => {
     setNameInput(val);
@@ -200,6 +243,158 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </button>
                   ))}
                 </div>
+              </div>
+
+              {/* Gemini KI-Key */}
+              <div
+                style={{
+                  padding: '16px',
+                  borderRadius: '18px',
+                  background: 'rgba(7, 17, 34, 0.56)',
+                  border: '1px solid var(--cream-line)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 12,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: '1rem', color: 'var(--cream-50)' }}>
+                    <KeyRound size={17} color="#FF6B57" />
+                    Gemini KI-Key
+                  </span>
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      padding: '4px 10px',
+                      borderRadius: '999px',
+                      fontSize: '0.76rem',
+                      fontWeight: 800,
+                      background:
+                        serverAiEnabled || localGeminiKey
+                          ? 'var(--correct-soft)'
+                          : 'var(--cream-tint)',
+                      color:
+                        serverAiEnabled || localGeminiKey
+                          ? 'var(--correct-300)'
+                          : 'var(--cream-muted)',
+                    }}
+                  >
+                    {(serverAiEnabled || localGeminiKey) && <CheckCircle2 size={13} />}
+                    {serverAiEnabled
+                      ? 'Server aktiv'
+                      : localGeminiKey
+                        ? 'Eigener Key'
+                        : 'Nicht aktiv'}
+                  </span>
+                </div>
+
+                {serverAiEnabled ? (
+                  <div style={{ fontSize: '0.84rem', color: 'var(--cream-200)', lineHeight: 1.45 }}>
+                    Der Server-Key auf Render ist aktiv — KI-Themenpacks funktionieren sofort für alle Spieler.
+                  </div>
+                ) : (
+                  <>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
+                        <input
+                          type={showKey ? 'text' : 'password'}
+                          className="studio-input"
+                          style={{ minHeight: 46, paddingRight: 42, fontSize: '0.94rem' }}
+                          placeholder="AIza…"
+                          aria-label="Gemini API-Key"
+                          value={keyInput}
+                          disabled={keyBusy}
+                          onChange={(e) => setKeyInput(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowKey((v) => !v)}
+                          aria-label={showKey ? 'Key verbergen' : 'Key anzeigen'}
+                          style={{
+                            position: 'absolute',
+                            right: 8,
+                            top: '50%',
+                            transform: 'translateY(-50%)',
+                            background: 'none',
+                            border: 'none',
+                            color: 'var(--cream-muted)',
+                            padding: 6,
+                          }}
+                        >
+                          {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn-cream"
+                        style={{ minHeight: 46, padding: '0 16px', fontSize: '0.88rem', flexShrink: 0 }}
+                        disabled={keyInput.trim().length < 10 || keyBusy}
+                        onClick={() => void handleSaveKey()}
+                      >
+                        {keyBusy ? <Loader2 size={16} className="spin" /> : 'Prüfen'}
+                      </button>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                      <a
+                        href="https://aistudio.google.com/apikey"
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 5,
+                          fontSize: '0.8rem',
+                          fontWeight: 700,
+                          color: 'var(--coral-300)',
+                          textDecoration: 'none',
+                        }}
+                      >
+                        Kostenlosen Key bei Google AI Studio holen
+                        <ExternalLink size={13} />
+                      </a>
+
+                      {localGeminiKey && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClearGeminiKey();
+                            setKeyInput('');
+                            setKeyStatus({ ok: true, text: 'Lokaler Key entfernt.' });
+                          }}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 5,
+                            background: 'none',
+                            border: 'none',
+                            color: 'var(--wrong-300)',
+                            fontSize: '0.8rem',
+                            fontWeight: 700,
+                            padding: 0,
+                          }}
+                        >
+                          <Trash2 size={13} />
+                          Entfernen
+                        </button>
+                      )}
+                    </div>
+
+                    {keyStatus && (
+                      <div
+                        style={{
+                          fontSize: '0.82rem',
+                          fontWeight: 600,
+                          color: keyStatus.ok ? 'var(--correct-300)' : 'var(--wrong-300)',
+                        }}
+                      >
+                        {keyStatus.text}
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
 
               <div
