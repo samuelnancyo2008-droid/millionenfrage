@@ -165,5 +165,112 @@ describe('Online-Show-Duell (Multiplayer Regeln & Socket.io Integration)', () =>
     expect(reconAck.ok).toBe(true);
     expect(reconAck.playerId).toBe(joined.playerId);
     expect(reconAck.room?.questionIndex).toBe(1);
+    expect(typeof reconAck.room?.serverNow).toBe('number');
+  });
+
+  it('verhindert room:state-Race beim Beitritt, schützt Lobby bei kurzem App-Wechsel und merkt lockedAnswer beim Reconnect', async () => {
+    const server = createMillionenfrageServer();
+    await new Promise<void>((resolve) => server.httpServer.listen(0, '127.0.0.1', resolve));
+    const port = (server.httpServer.address() as AddressInfo).port;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    const host: TestClient = createClient(baseUrl, { transports: ['polling', 'websocket'] });
+    const partner: TestClient = createClient(baseUrl, { transports: ['polling', 'websocket'] });
+
+    cleanups.push(async () => {
+      host.disconnect();
+      partner.disconnect();
+      await server.close();
+    });
+
+    await Promise.all([
+      new Promise<void>((resolve) => host.once('connect', resolve)),
+      new Promise<void>((resolve) => partner.once('connect', resolve)),
+    ]);
+
+    // 1. Host erstellt Lobby
+    const created = await new Promise<RoomJoinAck>((resolve) => {
+      host.emit('room:create', { name: 'Samuel', avatar: 'crown' }, resolve);
+    });
+    expect(created.ok).toBe(true);
+    expect(typeof created.room?.serverNow).toBe('number');
+
+    // 2. Host wechselt kurz zu WhatsApp -> unfreiwilliger Disconnect in der Lobby!
+    // Lobby darf NICHT gelöscht werden (90s Grace Period).
+    host.disconnect();
+    await new Promise((r) => setTimeout(r, 80));
+
+    // 3. Partnerin tritt bei, während Host kurz getrennt ist;
+    // room:state darf NICHT vor dem eigenen room:join-Ack auf dem Partner-Socket ankommen!
+    const partnerEvents: string[] = [];
+    partner.on('room:state', () => partnerEvents.push('room:state'));
+    const joined = await new Promise<RoomJoinAck>((resolve) => {
+      partner.emit(
+        'room:join',
+        { roomCode: created.roomCode!, name: 'Partnerin', avatar: 'diamond' },
+        (ack) => {
+          partnerEvents.push('join:ack');
+          resolve(ack);
+        },
+      );
+    });
+    expect(joined.ok).toBe(true);
+    expect(joined.room?.players).toHaveLength(2);
+    expect(partnerEvents[0]).toBe('join:ack');
+
+    // 4. Host kehrt aus WhatsApp zurück -> neuer Socket macht room:reconnect
+    const hostBack: TestClient = createClient(baseUrl, { transports: ['polling', 'websocket'] });
+    cleanups.push(async () => {
+      hostBack.disconnect();
+    });
+    await new Promise<void>((resolve) => hostBack.once('connect', resolve));
+
+    const hostRecon = await new Promise<RoomJoinAck>((resolve) => {
+      hostBack.emit(
+        'room:reconnect',
+        { roomCode: created.roomCode!, sessionToken: created.sessionToken! },
+        resolve,
+      );
+    });
+    expect(hostRecon.ok).toBe(true);
+    expect(hostRecon.room?.players.filter((p) => p.connected)).toHaveLength(2);
+    expect(hostRecon.room?.players.find((p) => p.playerId === created.playerId)?.isHost).toBe(true);
+
+    // 5. Host startet Spiel -> Partnerin erhält Frage 1, loggt Antwort 2 ein, verliert Netz & reconnectet
+    const partnerQ1 = waitForRoomCondition(partner, (r) => r.phase === 'question' && r.questionIndex === 0);
+    const startRes = await new Promise<{ ok: boolean; error?: string }>((resolve) => {
+      hostBack.emit('room:start', resolve);
+    });
+    expect(startRes.ok).toBe(true);
+    const q1 = await partnerQ1;
+    expect(q1.currentQuestion?.prompt.length).toBeGreaterThan(5);
+
+    const lockRes = await new Promise<{ ok: boolean; error?: string }>((resolve) => {
+      partner.emit('room:lockAnswer', { answerIndex: 2 }, resolve);
+    });
+    expect(lockRes.ok).toBe(true);
+
+    // Partnerin trennt & verbindet sich mit neuem Socket wieder -> lockedAnswer muss erhalten bleiben
+    partner.disconnect();
+    const partnerBack: TestClient = createClient(baseUrl, { transports: ['polling', 'websocket'] });
+    cleanups.push(async () => {
+      partnerBack.disconnect();
+    });
+    await new Promise<void>((resolve) => partnerBack.once('connect', resolve));
+
+    const privPromise = new Promise<{ lockedAnswer: number | null }>((resolve) => {
+      partnerBack.once('room:privateJoker', (p) => resolve({ lockedAnswer: p.lockedAnswer }));
+    });
+    const partnerRecon = await new Promise<RoomJoinAck>((resolve) => {
+      partnerBack.emit(
+        'room:reconnect',
+        { roomCode: created.roomCode!, sessionToken: joined.sessionToken! },
+        resolve,
+      );
+    });
+    const priv = await privPromise;
+    expect(partnerRecon.ok).toBe(true);
+    expect(partnerRecon.room?.phase).toBe('question');
+    expect(priv.lockedAnswer).toBe(2);
   });
 });

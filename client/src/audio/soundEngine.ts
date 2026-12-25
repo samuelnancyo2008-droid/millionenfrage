@@ -14,15 +14,21 @@ class BroadcastSoundEngine {
 
   private ensureContext(): AudioContext | null {
     if (this.muted || typeof window === 'undefined') return null;
-    if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return null;
-      this.ctx = new AudioCtx();
+    try {
+      if (!this.ctx) {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) return null;
+        this.ctx = new AudioCtx();
+      }
+      if (this.ctx.state === 'suspended') {
+        void this.ctx.resume().catch(() => {});
+      }
+      return this.ctx;
+    } catch {
+      return null;
     }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume().catch(() => {});
-    }
-    return this.ctx;
   }
 
   public setMuted(muted: boolean): void {
@@ -66,32 +72,36 @@ class BroadcastSoundEngine {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
-    const now = ctx.currentTime + (options.delay ?? 0);
-    const osc = ctx.createOscillator();
-    const gainNode = ctx.createGain();
-    const filter = ctx.createBiquadFilter();
+    try {
+      const now = ctx.currentTime + (options.delay ?? 0);
+      const osc = ctx.createOscillator();
+      const gainNode = ctx.createGain();
+      const filter = ctx.createBiquadFilter();
 
-    osc.type = options.type ?? 'sine';
-    osc.frequency.setValueAtTime(freq, now);
-    if (options.slideTo) {
-      osc.frequency.exponentialRampToValueAtTime(options.slideTo, now + durationSec);
+      osc.type = options.type ?? 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+      if (options.slideTo) {
+        osc.frequency.exponentialRampToValueAtTime(options.slideTo, now + durationSec);
+      }
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(options.filterFreq ?? 2600, now);
+
+      const peak = options.gain ?? 0.1;
+      const attack = options.attack ?? 0.015;
+      gainNode.gain.setValueAtTime(0.0001, now);
+      gainNode.gain.linearRampToValueAtTime(peak, now + attack);
+      gainNode.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
+
+      osc.connect(filter);
+      filter.connect(gainNode);
+      gainNode.connect(ctx.destination);
+
+      osc.start(now);
+      osc.stop(now + durationSec + 0.04);
+    } catch {
+      // Ignore Web Audio restrictions in strict mobile WebViews
     }
-
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(options.filterFreq ?? 2600, now);
-
-    const peak = options.gain ?? 0.1;
-    const attack = options.attack ?? 0.015;
-    gainNode.gain.setValueAtTime(0.0001, now);
-    gainNode.gain.linearRampToValueAtTime(peak, now + attack);
-    gainNode.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
-
-    osc.connect(filter);
-    filter.connect(gainNode);
-    gainNode.connect(ctx.destination);
-
-    osc.start(now);
-    osc.stop(now + durationSec + 0.04);
   }
 
   /** Subtle escalating heartbeat + sapphire harmonic studio bed */

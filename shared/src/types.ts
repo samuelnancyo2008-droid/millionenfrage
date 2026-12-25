@@ -223,6 +223,7 @@ export interface MultiplayerRoomView {
   totalQuestions: number;
   currentQuestion: PublicQuizQuestion | null;
   questionEndsAt: number | null; // epoch ms
+  serverNow: number; // epoch ms for device clock skew compensation
   reveal: MultiplayerRevealPayload | null;
   awards: MultiplayerAward[];
   aiPackActive: boolean;
@@ -231,6 +232,7 @@ export interface MultiplayerRoomView {
 
 export interface PrivateJokerState {
   questionIndex: number;
+  lockedAnswer: AnswerIndex | null;
   eliminatedIndices: AnswerIndex[];
   audienceResult: AudienceResult | null;
   phoneResult: PhoneResult | null;

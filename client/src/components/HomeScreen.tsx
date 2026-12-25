@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRight,
@@ -10,6 +10,7 @@ import {
   Sparkles,
   Trophy,
   Users,
+  X,
 } from 'lucide-react';
 import {
   CURATED_QUESTIONS,
@@ -28,13 +29,15 @@ interface HomeScreenProps {
   aiError: string | null;
   mpError: string | null;
   mpBusy: boolean;
-  initialRoomCode: string;
+  mpWakingUp: boolean;
+  inviteRoomCode: string;
   onStartSolo: (variant: SoloVariant) => void;
   onStartAiSolo: (variant: SoloVariant, topic: string) => void;
   onValidateAndSaveKey: (key: string) => Promise<{ ok: boolean; error?: string }>;
   onOpenSettings: () => void;
   onCreateRoom: () => void;
-  onJoinRoom: (code: string) => void;
+  onJoinRoom: (code: string, customName?: string) => void;
+  onDismissInvite: () => void;
   onOpenStats: () => void;
 }
 
@@ -46,22 +49,35 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   aiError,
   mpError,
   mpBusy,
-  initialRoomCode,
+  mpWakingUp,
+  inviteRoomCode,
   onStartSolo,
   onStartAiSolo,
   onValidateAndSaveKey,
   onOpenSettings,
   onCreateRoom,
   onJoinRoom,
+  onDismissInvite,
   onOpenStats,
 }) => {
   const [variant, setVariant] = useState<SoloVariant>('classic');
-  const [roomCode, setRoomCode] = useState(initialRoomCode);
+  const [roomCode, setRoomCode] = useState(inviteRoomCode);
+  const [inviteName, setInviteName] = useState(profile.name);
   const [showAiPanel, setShowAiPanel] = useState(false);
   const [aiTopic, setAiTopic] = useState('');
   const [keyDraft, setKeyDraft] = useState('');
   const [keyChecking, setKeyChecking] = useState(false);
   const [keyFeedback, setKeyFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (inviteRoomCode) {
+      setRoomCode(inviteRoomCode);
+    }
+  }, [inviteRoomCode]);
+
+  useEffect(() => {
+    setInviteName(profile.name);
+  }, [profile.name]);
 
   const aiReady = aiEnabled || hasLocalGeminiKey;
 
@@ -86,6 +102,89 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   return (
     <main className="home-container">
+      {/* Prominent Above-the-Fold Invite Banner when opened via ?room=XXXXXX */}
+      <AnimatePresence>
+        {inviteRoomCode && (
+          <motion.section
+            className="editorial-card editorial-card-coral mp-invite-banner"
+            initial={{ opacity: 0, scale: 0.94, y: -10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: -8 }}
+            transition={SPRING_ZOOM}
+            aria-label="Lobby-Einladung"
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <span
+                className="stat-kicker tabular"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 7, color: 'var(--coral-300)' }}
+              >
+                <Users size={14} />
+                Einladung · Raum {inviteRoomCode}
+              </span>
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ height: 34, minWidth: 34, padding: 0 }}
+                onClick={onDismissInvite}
+                aria-label="Einladung schließen"
+                title="Einladung schließen"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <h2
+              style={{
+                margin: 0,
+                fontFamily: 'var(--font-display)',
+                fontSize: 'clamp(1.25rem, 4vw, 1.65rem)',
+                fontWeight: 800,
+                letterSpacing: '-0.02em',
+                color: 'var(--cream-50)',
+              }}
+            >
+              Show-Duell beitreten
+            </h2>
+
+            <div className="mp-invite-controls">
+              <input
+                type="text"
+                className="studio-input"
+                style={{ minHeight: 52, minWidth: 0, flex: 1 }}
+                placeholder="Dein Name…"
+                aria-label="Dein Spielername"
+                maxLength={20}
+                value={inviteName}
+                disabled={mpBusy}
+                onChange={(e) => setInviteName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !mpBusy) {
+                    onJoinRoom(inviteRoomCode, inviteName);
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="btn-coral"
+                style={{ minHeight: 52, padding: '0 24px', fontSize: '1.02rem' }}
+                disabled={mpBusy}
+                onClick={() => onJoinRoom(inviteRoomCode, inviteName)}
+              >
+                {mpBusy ? <Loader2 size={19} className="spin" /> : <Play size={18} fill="currentColor" />}
+                {mpBusy ? 'Verbindet…' : `Lobby ${inviteRoomCode} beitreten`}
+              </button>
+            </div>
+
+            {mpWakingUp && (
+              <div style={{ fontSize: '0.84rem', color: 'var(--cream-200)' }}>
+                Studio-Server wacht gerade auf – einen kurzen Moment…
+              </div>
+            )}
+            {mpError && <div style={{ fontSize: '0.86rem', color: 'var(--wrong-300)' }}>{mpError}</div>}
+          </motion.section>
+        )}
+      </AnimatePresence>
+
       {/* Minimalist Hero */}
       <motion.section
         className="home-hero"
@@ -356,7 +455,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <ArrowRight size={22} />
               </button>
             </div>
-            {mpError && <div style={{ fontSize: '0.86rem', color: 'var(--wrong-300)' }}>{mpError}</div>}
+            {mpWakingUp && !inviteRoomCode && (
+              <div style={{ fontSize: '0.84rem', color: 'var(--cream-200)' }}>
+                Studio-Server wacht gerade auf – einen kurzen Moment…
+              </div>
+            )}
+            {mpError && !inviteRoomCode && (
+              <div style={{ fontSize: '0.86rem', color: 'var(--wrong-300)' }}>{mpError}</div>
+            )}
           </div>
         </motion.div>
       </section>

@@ -9,12 +9,15 @@ import {
   Flame,
   Home,
   Lightbulb,
+  Loader2,
+  LogOut,
   PhoneCall,
   RotateCcw,
   Sparkles,
   Trophy,
   UserCheck,
   Users,
+  WifiOff,
 } from 'lucide-react';
 import {
   ANSWER_LETTERS,
@@ -28,6 +31,7 @@ import {
   type PhoneExpertId,
   type PrivateJokerState,
 } from '@millionenfrage/shared';
+import type { MpConnectionState } from '../App';
 import { soundEngine } from '../audio/soundEngine';
 import { prizeZoomVariants, SPRING_ZOOM } from '../motion/motion';
 import { AnswerLozenge, type AnswerVisualState } from './AnswerLozenge';
@@ -40,8 +44,10 @@ interface MultiplayerGameViewProps {
   room: MultiplayerRoomView;
   myPlayerId: string;
   privateJoker: PrivateJokerState | null;
+  connectionState: MpConnectionState;
+  mpError: string | null;
   onEraChange: (era: LightingEra, isLockedSuspense: boolean) => void;
-  onLockAnswer: (answerIndex: AnswerIndex) => void;
+  onLockAnswer: (answerIndex: AnswerIndex) => Promise<{ ok: boolean; error?: string }>;
   onUseJoker: (jokerId: JokerId, expertId?: PhoneExpertId) => Promise<PrivateJokerState | null>;
   onNextQuestion: () => void;
   onPlayAgain: () => void;
@@ -53,6 +59,8 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
   room,
   myPlayerId,
   privateJoker,
+  connectionState,
+  mpError,
   onEraChange,
   onLockAnswer,
   onUseJoker,
@@ -62,12 +70,16 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
   onPodiumReached,
 }) => {
   const [selectedIndex, setSelectedIndex] = useState<AnswerIndex | null>(null);
+  const [lockingIn, setLockingIn] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
   const [jokerOverlay, setJokerOverlay] = useState<ActiveJokerOverlay>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const clockOffsetRef = useRef(0);
   const lastBeepSecRef = useRef<number | null>(null);
   const podiumRecordedRef = useRef(false);
 
   const me = room.players.find((p) => p.playerId === myPlayerId);
+  const hostPlayer = room.players.find((p) => p.isHost);
   const isHost = Boolean(me?.isHost);
   const standings = useMemo(() => sortMultiplayerStandings(room.players), [room.players]);
 
@@ -77,11 +89,39 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
   const tier = effectiveQuestion?.tier ?? ((room.questionIndex + 1) as 1);
   const step = getLadderStep(tier);
 
+  // Compensate for smartphone device clock skew using server timestamp
+  useEffect(() => {
+    if (typeof room.serverNow === 'number' && Number.isFinite(room.serverNow)) {
+      clockOffsetRef.current = room.serverNow - Date.now();
+    }
+  }, [room.serverNow, room.questionIndex, room.phase]);
+
   useEffect(() => {
     setSelectedIndex(null);
+    setLockingIn(false);
     setJokerOverlay(null);
     lastBeepSecRef.current = null;
   }, [room.questionIndex, room.phase]);
+
+  // Restore visibly highlighted locked answer after a mid-question reconnect
+  useEffect(() => {
+    if (
+      room.phase === 'question' &&
+      me?.hasLockedCurrent &&
+      selectedIndex === null &&
+      activePrivate &&
+      activePrivate.lockedAnswer !== null &&
+      activePrivate.lockedAnswer !== undefined
+    ) {
+      setSelectedIndex(activePrivate.lockedAnswer);
+    }
+  }, [room.phase, me?.hasLockedCurrent, selectedIndex, activePrivate]);
+
+  useEffect(() => {
+    if (!confirmLeave) return;
+    const t = setTimeout(() => setConfirmLeave(false), 4000);
+    return () => clearTimeout(t);
+  }, [confirmLeave]);
 
   useEffect(() => {
     if (room.phase !== 'question' || !room.questionEndsAt) return;
@@ -90,8 +130,11 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
     return () => clearInterval(id);
   }, [room.phase, room.questionEndsAt]);
 
+  const syncedNowMs = nowMs + clockOffsetRef.current;
   const remainingMs =
-    room.phase === 'question' && room.questionEndsAt ? Math.max(0, room.questionEndsAt - nowMs) : 0;
+    room.phase === 'question' && room.questionEndsAt
+      ? Math.max(0, room.questionEndsAt - syncedNowMs)
+      : 0;
   const remainingSec = Math.ceil(remainingMs / 1000);
   const totalTimerMs = room.settings.timerSeconds * 1000;
   const timerPct = Math.min(100, (remainingMs / totalTimerMs) * 100);
@@ -138,13 +181,24 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
     }
   }, [room.phase, room.reveal, myPlayerId, step.tier, me, standings, onPodiumReached]);
 
+  const submitLock = async (idx: AnswerIndex) => {
+    if (room.phase !== 'question' || me?.hasLockedCurrent || lockingIn) return;
+    setLockingIn(true);
+    soundEngine.playLockIn();
+    const res = await onLockAnswer(idx);
+    setLockingIn(false);
+    if (!res.ok) {
+      // Keep selection active so the player can immediately tap again after reconnect
+      setSelectedIndex(idx);
+    }
+  };
+
   const handleTapAnswer = (idx: AnswerIndex) => {
-    if (room.phase !== 'question' || me?.hasLockedCurrent) return;
+    if (room.phase !== 'question' || me?.hasLockedCurrent || lockingIn) return;
     if (activePrivate?.eliminatedIndices.includes(idx)) return;
 
     if (selectedIndex === idx) {
-      soundEngine.playLockIn();
-      onLockAnswer(idx);
+      void submitLock(idx);
       return;
     }
     soundEngine.playSelect();
@@ -152,13 +206,12 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
   };
 
   const handleConfirmLock = () => {
-    if (room.phase !== 'question' || me?.hasLockedCurrent || selectedIndex === null) return;
-    soundEngine.playLockIn();
-    onLockAnswer(selectedIndex);
+    if (selectedIndex === null) return;
+    void submitLock(selectedIndex);
   };
 
   const handleJokerClick = async (jokerId: JokerId) => {
-    if (room.phase !== 'question' || me?.hasLockedCurrent) return;
+    if (room.phase !== 'question' || me?.hasLockedCurrent || lockingIn) return;
     if (jokerId === 'phone') {
       setJokerOverlay({ kind: 'phone_pick' });
       return;
@@ -291,7 +344,7 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
               </button>
             ) : (
               <span style={{ color: 'var(--cream-200)', fontWeight: 700, alignSelf: 'center' }}>
-                Host startet gleich …
+                {hostPlayer?.name ?? 'Host'} startet gleich …
               </span>
             )}
           </div>
@@ -307,11 +360,16 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
       ? myReveal.swappedCorrectIndex
       : room.reveal?.correctIndex;
   const effectiveFact = myReveal?.swappedFact ?? room.reveal?.fact;
+  const effectiveLockedIdx =
+    selectedIndex ??
+    (me?.hasLockedCurrent && activePrivate?.lockedAnswer !== null && activePrivate?.lockedAnswer !== undefined
+      ? activePrivate.lockedAnswer
+      : null);
 
   const getAnswerState = (idx: AnswerIndex): AnswerVisualState => {
     if (room.phase === 'question') {
-      if (me?.hasLockedCurrent) {
-        return selectedIndex === idx ? 'locked' : 'idle';
+      if (me?.hasLockedCurrent || lockingIn) {
+        return effectiveLockedIdx === idx ? 'locked' : 'idle';
       }
       return selectedIndex === idx ? 'selected' : 'idle';
     }
@@ -330,11 +388,28 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
     return names.filter(Boolean);
   };
 
-  const hasSelectionFocus = room.phase === 'question' && selectedIndex !== null;
+  const hasSelectionFocus = room.phase === 'question' && (selectedIndex !== null || effectiveLockedIdx !== null);
 
   return (
     <div className="quiz-layout">
       <div className="quiz-main-stage">
+        {connectionState !== 'connected' && (
+          <div className="mp-conn-banner" role="status">
+            {connectionState === 'offline' ? (
+              <WifiOff size={16} color="#FF6B57" />
+            ) : (
+              <Loader2 size={16} color="#FF6B57" className="spin" />
+            )}
+            <span>
+              {connectionState === 'offline'
+                ? 'Offline – warte auf Verbindung…'
+                : 'Verbindung wird wiederhergestellt…'}
+            </span>
+          </div>
+        )}
+
+        {mpError && <div className="mp-inline-error">{mpError}</div>}
+
         {/* Clean HUD + Timer */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div className="stage-hud">
@@ -351,7 +426,7 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
                   available={me.jokersLeft}
                   showFourth
                   fourthJokerMode={room.settings.fourthJokerMode}
-                  disabled={room.phase !== 'question' || me.hasLockedCurrent}
+                  disabled={room.phase !== 'question' || me.hasLockedCurrent || lockingIn}
                   onTrigger={(id) => void handleJokerClick(id)}
                 />
               </div>
@@ -364,8 +439,8 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 7,
-                  height: 42,
-                  padding: '0 14px',
+                  height: 40,
+                  padding: '0 13px',
                   borderRadius: '999px',
                   border:
                     remainingSec <= 5 && room.phase === 'question'
@@ -377,13 +452,31 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
                       : 'rgba(16, 33, 62, 0.85)',
                   fontFamily: 'var(--font-display)',
                   fontWeight: 800,
-                  fontSize: '1.05rem',
+                  fontSize: '1rem',
                   color: 'var(--cream-50)',
                 }}
               >
-                <Clock size={16} color="#FF6B57" />
+                <Clock size={15} color="#FF6B57" />
                 {room.phase === 'question' ? `${remainingSec}s` : 'Fertig'}
               </div>
+
+              <button
+                type="button"
+                className={`icon-btn ${confirmLeave ? 'icon-btn-coral' : ''}`}
+                style={{ height: 40, minWidth: 40, padding: confirmLeave ? '0 12px' : 0 }}
+                onClick={() => {
+                  if (confirmLeave) {
+                    onLeave();
+                  } else {
+                    setConfirmLeave(true);
+                  }
+                }}
+                aria-label={confirmLeave ? 'Spiel wirklich verlassen' : 'Duell verlassen'}
+                title={confirmLeave ? 'Erneut tippen zum Verlassen' : 'Duell verlassen'}
+              >
+                <LogOut size={16} />
+                {confirmLeave && <span style={{ fontSize: '0.78rem' }}>Beenden?</span>}
+              </button>
             </div>
           </div>
 
@@ -478,7 +571,7 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
                     state={st}
                     eliminated={activePrivate?.eliminatedIndices.includes(idx)}
                     dimmed={hasSelectionFocus && st === 'idle'}
-                    disabled={room.phase !== 'question' || Boolean(me?.hasLockedCurrent)}
+                    disabled={room.phase !== 'question' || Boolean(me?.hasLockedCurrent) || lockingIn}
                     audiencePercent={activePrivate?.audienceResult?.percentages[idx]}
                     pickedByNames={getPickedByNames(idx)}
                     onClick={() => handleTapAnswer(idx)}
@@ -510,11 +603,23 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
                 Antwort {ANSWER_LETTERS[selectedIndex]}
               </span>
               <div className="lock-confirm-actions">
-                <button type="button" className="btn-ghost" onClick={() => setSelectedIndex(null)}>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  disabled={lockingIn}
+                  onClick={() => setSelectedIndex(null)}
+                >
                   Ändern
                 </button>
-                <button type="button" className="btn-coral" style={{ minHeight: 50 }} onClick={handleConfirmLock}>
-                  Einloggen
+                <button
+                  type="button"
+                  className="btn-coral"
+                  style={{ minHeight: 50 }}
+                  disabled={lockingIn}
+                  onClick={handleConfirmLock}
+                >
+                  {lockingIn ? <Loader2 size={18} className="spin" /> : null}
+                  {lockingIn ? 'Sendet…' : 'Einloggen'}
                 </button>
               </div>
             </motion.div>
@@ -567,7 +672,9 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
                   </button>
                 ) : (
                   <span style={{ fontSize: '0.92rem', color: 'var(--cream-200)', fontWeight: 700 }}>
-                    Host schaltet weiter …
+                    {hostPlayer && !hostPlayer.connected
+                      ? `${hostPlayer.name} verbindet neu …`
+                      : `${hostPlayer?.name ?? 'Host'} schaltet weiter …`}
                   </span>
                 )}
               </div>
@@ -633,7 +740,7 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
                       ? '✓ Bereit'
                       : p.connected
                         ? 'Denkt…'
-                        : 'Offline'
+                        : 'Verbindet…'
                     : p.lastAnswerCorrect
                       ? `+${p.lastRoundDelta}`
                       : '0'}

@@ -35,6 +35,7 @@ import { generateAiQuestionRun, isAiEnabled } from './aiQuestions.js';
 const MAX_PLAYERS = 6;
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOM_IDLE_TTL_MS = 1000 * 60 * 60 * 2; // 2 hours
+const LOBBY_DISCONNECT_GRACE_MS = 90_000; // 90s grace for mobile WhatsApp / app switching
 
 interface InternalPlayer {
   playerId: string;
@@ -90,6 +91,7 @@ type TypedSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
 export class RoomManager {
   private readonly rooms = new Map<string, InternalRoom>();
   private readonly socketMembership = new Map<string, { roomCode: string; playerId: string }>();
+  private readonly lobbyGraceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly cleanupInterval: ReturnType<typeof setInterval>;
 
   constructor(private readonly io: TypedServer) {
@@ -103,11 +105,24 @@ export class RoomManager {
 
   public dispose(): void {
     clearInterval(this.cleanupInterval);
+    for (const timer of this.lobbyGraceTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.lobbyGraceTimers.clear();
     for (const room of this.rooms.values()) {
       if (room.timerHandle) clearTimeout(room.timerHandle);
     }
     this.rooms.clear();
     this.socketMembership.clear();
+  }
+
+  private clearLobbyGraceTimer(roomCode: string, playerId: string): void {
+    const key = `${roomCode}:${playerId}`;
+    const existing = this.lobbyGraceTimers.get(key);
+    if (existing) {
+      clearTimeout(existing);
+      this.lobbyGraceTimers.delete(key);
+    }
   }
 
   public attachSocket(socket: TypedSocket): void {
@@ -274,7 +289,6 @@ export class RoomManager {
     socket.join(roomCode);
 
     const view = this.serializeRoom(room);
-    this.broadcastRoom(room);
 
     return {
       ok: true,
@@ -312,7 +326,8 @@ export class RoomManager {
     socket.join(code);
 
     const view = this.serializeRoom(room);
-    this.broadcastRoom(room);
+    // Notify existing room members only; joining socket receives authoritative state atomically in ack
+    socket.to(code).emit('room:state', view);
 
     return {
       ok: true,
@@ -350,6 +365,7 @@ export class RoomManager {
       this.socketMembership.delete(matched.socketId);
     }
 
+    this.clearLobbyGraceTimer(code, matched.playerId);
     matched.socketId = socket.id;
     matched.connected = true;
     room.lastActivityAt = Date.now();
@@ -357,7 +373,8 @@ export class RoomManager {
     socket.join(code);
 
     const view = this.serializeRoom(room);
-    this.broadcastRoom(room);
+    // Notify other room members; reconnecting socket gets room in ack + privateJoker event
+    socket.to(code).emit('room:state', view);
     socket.emit('room:privateJoker', this.serializePrivateJoker(room, matched));
 
     return {
@@ -417,7 +434,13 @@ export class RoomManager {
 
     const connectedCount = [...ctx.room.players.values()].filter((p) => p.connected).length;
     if (connectedCount < 2) {
-      return { ok: false, error: 'Mindestens 2 verbundene Spieler werden für das Duell benötigt.' };
+      const hasReconnectingPlayer = ctx.room.players.size >= 2;
+      return {
+        ok: false,
+        error: hasReconnectingPlayer
+          ? 'Ein Spieler verbindet sich gerade neu – bitte einen Moment warten.'
+          : 'Mindestens 2 verbundene Spieler werden für das Duell benötigt.',
+      };
     }
 
     const room = ctx.room;
@@ -516,6 +539,7 @@ export class RoomManager {
     player.lockedAnswer = answerIndex;
     player.lockedResponseMs = room.questionStartedAt ? Date.now() - room.questionStartedAt : 0;
     room.lastActivityAt = Date.now();
+    socket.emit('room:privateJoker', this.serializePrivateJoker(room, player));
 
     const connectedPlayers = [...room.players.values()].filter((p) => p.connected);
     const allLocked =
@@ -690,7 +714,10 @@ export class RoomManager {
 
     // Remove disconnected players when resetting back to lobby
     for (const [id, p] of room.players.entries()) {
-      if (!p.connected) room.players.delete(id);
+      if (!p.connected) {
+        this.clearLobbyGraceTimer(room.roomCode, id);
+        room.players.delete(id);
+      }
     }
 
     room.phase = 'lobby';
@@ -722,23 +749,84 @@ export class RoomManager {
     const player = room.players.get(entry.playerId);
     if (!player) return;
 
-    if (explicit || room.phase === 'lobby') {
+    if (explicit) {
+      this.clearLobbyGraceTimer(room.roomCode, player.playerId);
       room.players.delete(player.playerId);
-    } else {
-      player.connected = false;
-      player.socketId = null;
+
+      const remainingConnected = [...room.players.values()].filter((p) => p.connected);
+      if (room.players.size === 0 || (remainingConnected.length === 0 && room.phase === 'lobby')) {
+        if (room.timerHandle) clearTimeout(room.timerHandle);
+        for (const p of room.players.values()) {
+          this.clearLobbyGraceTimer(room.roomCode, p.playerId);
+        }
+        this.rooms.delete(room.roomCode);
+        return;
+      }
+
+      if (player.isHost) {
+        player.isHost = false;
+        const nextHost = remainingConnected[0] ?? [...room.players.values()][0];
+        if (nextHost) nextHost.isHost = true;
+      }
+
+      if (
+        room.phase === 'question' &&
+        remainingConnected.length > 0 &&
+        remainingConnected.every((p) => p.lockedAnswer !== null)
+      ) {
+        this.resolveCurrentQuestion(room);
+        return;
+      }
+
+      room.lastActivityAt = Date.now();
+      this.broadcastRoom(room);
+      return;
+    }
+
+    // Non-explicit disconnect (e.g. mobile WhatsApp switch, lock screen, network handoff):
+    // Keep player & room alive so automatic room:reconnect restores seamlessly.
+    player.connected = false;
+    player.socketId = null;
+    room.lastActivityAt = Date.now();
+
+    if (room.phase === 'lobby') {
+      this.clearLobbyGraceTimer(room.roomCode, player.playerId);
+      const graceKey = `${room.roomCode}:${player.playerId}`;
+      const timer = setTimeout(() => {
+        this.lobbyGraceTimers.delete(graceKey);
+        const liveRoom = this.rooms.get(entry.roomCode);
+        if (!liveRoom || liveRoom.phase !== 'lobby') return;
+        const livePlayer = liveRoom.players.get(entry.playerId);
+        if (!livePlayer || livePlayer.connected) return;
+
+        liveRoom.players.delete(livePlayer.playerId);
+        if (liveRoom.players.size === 0) {
+          if (liveRoom.timerHandle) clearTimeout(liveRoom.timerHandle);
+          this.rooms.delete(liveRoom.roomCode);
+          return;
+        }
+        if (livePlayer.isHost) {
+          const nextHost =
+            [...liveRoom.players.values()].find((p) => p.connected) ??
+            [...liveRoom.players.values()][0];
+          if (nextHost) nextHost.isHost = true;
+        }
+        liveRoom.lastActivityAt = Date.now();
+        this.broadcastRoom(liveRoom);
+      }, LOBBY_DISCONNECT_GRACE_MS);
+      timer.unref();
+      this.lobbyGraceTimers.set(graceKey, timer);
+
+      this.broadcastRoom(room);
+      return;
     }
 
     const remainingConnected = [...room.players.values()].filter((p) => p.connected);
     if (remainingConnected.length === 0) {
-      if (room.phase === 'lobby' || explicit) {
-        if (room.timerHandle) clearTimeout(room.timerHandle);
-        this.rooms.delete(room.roomCode);
-      }
       return;
     }
 
-    // Reassign host cleanly if needed
+    // Reassign host cleanly during an active match so the remaining players are never stuck
     if (player.isHost) {
       player.isHost = false;
       remainingConnected[0].isHost = true;
@@ -750,7 +838,6 @@ export class RoomManager {
       return;
     }
 
-    room.lastActivityAt = Date.now();
     this.broadcastRoom(room);
   }
 
@@ -787,6 +874,7 @@ export class RoomManager {
       totalQuestions: room.questions.length || 15,
       currentQuestion: q ? toPublicQuestion(q) : null,
       questionEndsAt: room.questionEndsAt,
+      serverNow: Date.now(),
       reveal: room.reveal,
       awards: room.awards,
       aiPackActive: room.aiPackActive,
@@ -797,6 +885,7 @@ export class RoomManager {
   private serializePrivateJoker(room: InternalRoom, player: InternalPlayer): PrivateJokerState {
     return {
       questionIndex: room.questionIndex,
+      lockedAnswer: player.lockedAnswer,
       eliminatedIndices: [...player.eliminatedIndices],
       audienceResult: player.audienceResult,
       phoneResult: player.phoneResult,
@@ -815,9 +904,15 @@ export class RoomManager {
       const anyConnected = [...room.players.values()].some((p) => p.connected);
       if (!anyConnected && now - room.lastActivityAt > 15 * 60_000) {
         if (room.timerHandle) clearTimeout(room.timerHandle);
+        for (const p of room.players.values()) {
+          this.clearLobbyGraceTimer(code, p.playerId);
+        }
         this.rooms.delete(code);
       } else if (now - room.lastActivityAt > ROOM_IDLE_TTL_MS) {
         if (room.timerHandle) clearTimeout(room.timerHandle);
+        for (const p of room.players.values()) {
+          this.clearLobbyGraceTimer(code, p.playerId);
+        }
         this.io.to(code).emit('room:closed', { reason: 'Die Lobby wurde wegen Inaktivität geschlossen.' });
         this.rooms.delete(code);
       }

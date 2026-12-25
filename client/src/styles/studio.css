@@ -540,6 +540,45 @@
   min-width: 0;
 }
 
+.mp-invite-banner {
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: linear-gradient(135deg, rgba(255, 107, 87, 0.16) 0%, rgba(16, 33, 62, 0.92) 55%);
+}
+
+.mp-invite-controls {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+  flex-wrap: wrap;
+}
+
+.mp-conn-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--coral-border);
+  background: rgba(255, 107, 87, 0.14);
+  color: var(--cream-50);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.mp-inline-error {
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(229, 72, 91, 0.45);
+  background: rgba(229, 72, 91, 0.14);
+  color: var(--wrong-300);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
 .lobby-header {
   display: flex;
   align-items: center;
@@ -1446,6 +1485,20 @@
   }
 
   /* Responsive Multiplayer Lobby on Smartphones */
+  .mp-invite-banner {
+    padding: 16px 15px;
+    gap: 10px;
+    border-radius: 22px;
+  }
+
+  .mp-invite-controls {
+    flex-direction: column;
+  }
+
+  .mp-invite-controls .btn-coral {
+    width: 100%;
+  }
+
   .lobby-card {
     padding: 18px 15px;
     gap: 18px;

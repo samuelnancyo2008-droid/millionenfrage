@@ -9,7 +9,9 @@ import {
   Loader2,
   LogOut,
   Play,
+  Share2,
   Sparkles,
+  WifiOff,
 } from 'lucide-react';
 import type {
   FourthJokerMode,
@@ -17,6 +19,7 @@ import type {
   MultiplayerRoomView,
   MultiplayerTimerSeconds,
 } from '@millionenfrage/shared';
+import type { MpConnectionState } from '../App';
 import { SPRING_ZOOM } from '../motion/motion';
 import { PlayerAvatar } from './Emblem';
 
@@ -26,6 +29,7 @@ interface MultiplayerLobbyProps {
   aiEnabled: boolean;
   starting: boolean;
   error: string | null;
+  connectionState: MpConnectionState;
   onUpdateSettings: (partial: Partial<MultiplayerRoomSettings>) => void;
   onStart: () => void;
   onLeave: () => void;
@@ -33,12 +37,38 @@ interface MultiplayerLobbyProps {
 
 const TIMER_CHOICES: readonly MultiplayerTimerSeconds[] = [20, 30, 45, 60];
 
+async function copyTextReliable(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall through to legacy textarea copy
+  }
+  try {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(area);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
   room,
   myPlayerId,
   aiEnabled,
   starting,
   error,
+  connectionState,
   onUpdateSettings,
   onStart,
   onLeave,
@@ -47,21 +77,39 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
   const me = room.players.find((p) => p.playerId === myPlayerId);
   const isHost = Boolean(me?.isHost);
   const connectedCount = room.players.filter((p) => p.connected).length;
-
-  const copyValue = async (text: string, type: 'code' | 'link') => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(type);
-      setTimeout(() => setCopied(null), 2000);
-    } catch {
-      // Ignore clipboard failure
-    }
-  };
+  const hasReconnectingPlayer = room.players.length >= 2 && connectedCount < 2;
 
   const inviteUrl =
     typeof window !== 'undefined'
       ? `${window.location.origin}${window.location.pathname}?room=${room.roomCode}`
       : room.roomCode;
+
+  const copyValue = async (text: string, type: 'code' | 'link') => {
+    const ok = await copyTextReliable(text);
+    if (ok) {
+      setCopied(type);
+      setTimeout(() => setCopied(null), 2200);
+    }
+  };
+
+  const handleShareInvite = async () => {
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: 'MILLIONENFRAGE · Show-Duell',
+          text: `Komm in meine Quiz-Lobby (Code: ${room.roomCode}):`,
+          url: inviteUrl,
+        });
+        setCopied('link');
+        setTimeout(() => setCopied(null), 2200);
+        return;
+      } catch (err) {
+        // User cancelled native share sheet -> do nothing; otherwise fallback to clipboard
+        if (err instanceof Error && err.name === 'AbortError') return;
+      }
+    }
+    await copyValue(inviteUrl, 'link');
+  };
 
   return (
     <main className="home-container" style={{ maxWidth: 920 }}>
@@ -71,6 +119,21 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
         animate={{ opacity: 1, scale: 1 }}
         transition={SPRING_ZOOM}
       >
+        {connectionState !== 'connected' && (
+          <div className="mp-conn-banner" role="status">
+            {connectionState === 'offline' ? (
+              <WifiOff size={16} color="#FF6B57" />
+            ) : (
+              <Loader2 size={16} color="#FF6B57" className="spin" />
+            )}
+            <span>
+              {connectionState === 'offline'
+                ? 'Keine Internetverbindung – warte auf Netz…'
+                : 'Verbindung wird automatisch wiederhergestellt…'}
+            </span>
+          </div>
+        )}
+
         {/* Header + Huge Room Code */}
         <div className="lobby-header">
           <div>
@@ -110,10 +173,16 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
               type="button"
               className="btn-cream"
               style={{ minHeight: 48, padding: '0 18px', fontSize: '0.94rem' }}
-              onClick={() => void copyValue(inviteUrl, 'link')}
+              onClick={() => void handleShareInvite()}
             >
-              {copied === 'link' ? <Check size={17} /> : <Link2 size={17} />}
-              {copied === 'link' ? 'Kopiert' : 'Teilen'}
+              {copied === 'link' ? (
+                <Check size={17} />
+              ) : typeof navigator !== 'undefined' && typeof navigator.share === 'function' ? (
+                <Share2 size={17} />
+              ) : (
+                <Link2 size={17} />
+              )}
+              {copied === 'link' ? 'Geteilt' : 'Teilen'}
             </button>
           </div>
         </div>
@@ -126,6 +195,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
               <div
                 key={p.playerId}
                 className={`lobby-player-row ${p.playerId === myPlayerId ? 'is-me' : ''}`}
+                style={!p.connected ? { opacity: 0.7 } : undefined}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
                   <PlayerAvatar avatar={p.avatar} />
@@ -136,25 +206,45 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                     )}
                   </span>
                 </div>
-                {p.isHost && (
-                  <span
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 5,
-                      padding: '4px 10px',
-                      borderRadius: '999px',
-                      background: 'var(--cream-100)',
-                      color: 'var(--navy-950)',
-                      fontSize: '0.74rem',
-                      fontWeight: 800,
-                      flexShrink: 0,
-                    }}
-                  >
-                    <Crown size={12} />
-                    Host
-                  </span>
-                )}
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                  {!p.connected && (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        padding: '4px 9px',
+                        borderRadius: '999px',
+                        background: 'rgba(255, 107, 87, 0.16)',
+                        border: '1px solid var(--coral-border)',
+                        color: 'var(--coral-300)',
+                        fontSize: '0.72rem',
+                        fontWeight: 700,
+                      }}
+                    >
+                      <Loader2 size={11} className="spin" />
+                      Verbindet…
+                    </span>
+                  )}
+                  {p.isHost && (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 5,
+                        padding: '4px 10px',
+                        borderRadius: '999px',
+                        background: 'var(--cream-100)',
+                        color: 'var(--navy-950)',
+                        fontSize: '0.74rem',
+                        fontWeight: 800,
+                      }}
+                    >
+                      <Crown size={12} />
+                      Host
+                    </span>
+                  )}
+                </div>
               </div>
             ))}
           </div>
@@ -255,7 +345,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
           </div>
         </div>
 
-        {error && <div style={{ color: 'var(--wrong-300)', fontSize: '0.92rem' }}>{error}</div>}
+        {error && <div className="mp-inline-error">{error}</div>}
 
         <div className="lobby-footer">
           <button type="button" className="btn-ghost" onClick={onLeave}>
@@ -267,18 +357,20 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
             <button
               type="button"
               className="btn-coral"
-              disabled={connectedCount < 2 || starting}
+              disabled={connectedCount < 2 || starting || connectionState !== 'connected'}
               onClick={onStart}
             >
               {starting ? <Loader2 size={20} className="spin" /> : <Play size={20} fill="currentColor" />}
               {starting
                 ? 'Startet…'
-                : connectedCount < 2
-                  ? 'Ab 2 Spielern'
-                  : 'Show starten'}
+                : hasReconnectingPlayer
+                  ? 'Warte auf Reconnect…'
+                  : connectedCount < 2
+                    ? 'Ab 2 Spielern'
+                    : 'Show starten'}
             </button>
           ) : (
-            <span style={{ color: 'var(--cream-200)', fontWeight: 700, fontSize: '1rem' }}>
+            <span style={{ color: 'var(--cream-200)', fontWeight: 700, fontSize: '1rem', textAlign: 'center' }}>
               Host startet gleich …
             </span>
           )}

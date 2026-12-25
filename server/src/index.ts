@@ -44,8 +44,12 @@ export function createMillionenfrageServer(): MillionenfrageServerHandle {
       origin: '*',
       methods: ['GET', 'POST'],
     },
-    pingInterval: 15_000,
-    pingTimeout: 20_000,
+    pingInterval: 20_000,
+    pingTimeout: 30_000,
+    connectionStateRecovery: {
+      maxDisconnectionDuration: 2 * 60 * 1000,
+      skipMiddlewares: true,
+    },
   });
 
   const roomManager = new RoomManager(io);
